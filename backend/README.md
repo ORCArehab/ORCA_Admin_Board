@@ -1,5 +1,9 @@
 # ORCA Admin API
 
+> **Retired.** This service has been replaced by the shared **ORCA Backend API** (`ORCA_Backend_API` on the Desktop, repo `ORCArehab/ORCA_Careers_API`). Its dashboard pipeline moved there as `src/dashboard/` and is served as `GET /v1/dashboard/providers` and `GET /v1/dashboard/scribes`, behind the API's per-app keys, user tokens and the `dashboard.read` permission (ADMIN), instead of Cloud IAP. ORCA Admin's frontend (`../frontend`) calls only the shared API. Don't deploy this service or add features here; make changes in the shared API. This README is kept for the discovery work and the validated metric definitions below, which still describe how the dashboard computes its numbers.
+>
+> **How the shared backend works, in short:** one Node/TypeScript API on Cloud Run with Cloud SQL (PostgreSQL), called only server to server. Each ORCA app (website, employee portal, onboarding, NOVA, ORCA Admin) has its own API key; apps sign staff in with Google, exchange the ID token at `POST /v1/identity/sessions` for a user token, and send key + `x-orca-user-token` on every call. Roles (`ADMIN`, `HR`, `HIM`, `IT`, `PROVIDER`, `SCRIBE`) are checked live on every request and managed in ORCA Admin. Full details: `ORCA_Backend_API/README.md`.
+
 Backend for the ORCA Rehab Admin Dashboard. It reads allowlisted operational Google Sheets (read-only) and computes dashboard metrics from the **underlying rows**. It never uses summary/BILLER totals.
 
 V1 provides one endpoint: `GET /api/dashboard/providers`.

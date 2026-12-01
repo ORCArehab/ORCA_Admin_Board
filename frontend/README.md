@@ -4,8 +4,8 @@ Internal ORCA Rehab Admin Dashboard frontend (Next.js + TypeScript). It answers 
 **"How is provider documentation doing, and who needs attention?"**
 
 It runs at **admin.orcarehab.com** (Vercel project from this repo, root directory `frontend`). Its data comes
-from the shared ORCA API (`ORCA_Careers_API`), which now hosts the dashboard pipeline that used to live in
-`../backend`. The employee portal links to it from an Admin-only "Operations" app tile.
+from the shared ORCA Backend API (`ORCA_Backend_API`; see **Shared backend** below), which now hosts the
+dashboard pipeline that used to live in `../backend` (retired). The employee portal links to it from an Admin-only "Operations" app tile.
 
 ## Run locally
 
@@ -32,6 +32,34 @@ npm run build
   token. The API checks `dashboard.read` (ADMIN) on every request. No key or token ever reaches the browser.
 - **New admin features** (editing data and so on) should be added as API routes that check the role and record the
   actor, then called from here the same way. This app never connects to the database directly.
+
+## Shared backend: ORCA Backend API
+
+ORCA's apps share one backend, the **ORCA Backend API** (`ORCA_Backend_API` on the Desktop; repo `ORCArehab/ORCA_Careers_API`; Cloud Run service `orca-careers-api`). Its README is the full reference. This is the part every app needs to know.
+
+- **What it is.** A Node/TypeScript API on **Google Cloud Run**, with data in **Cloud SQL (PostgreSQL)** and résumés in a private **Cloud Storage** bucket. It's the single source of truth for job applications, people and roles, staff and facility records, facility contacts and hospital logins, the provider schedule (and its QuickBooks Time sync), employee documents, the operations dashboard, anonymous HR messages and ORCA AI. Apps don't keep their own copies of this data and never connect to its database.
+- **Server to server only.** No browser ever calls it. Each app calls it from its own server with **its own API key** (`Authorization: Bearer <key>`). Keys are never `NEXT_PUBLIC_`/`VITE_` variables, and no two apps may share one (the API refuses to start if they do).
+- **Signing in.** Each app signs staff in with Google itself, then sends the Google ID token to `POST /v1/identity/sessions`. The API checks it (signature, an OAuth client listed in its `GOOGLE_CLIENT_IDS`, verified email on the `orcarehab.com` Workspace), creates the person on their first sign-in, and returns their roles plus a **user token**. The app keeps that token server-side and sends it as `x-orca-user-token`, with its key, on every later call. A token only works with the key of the app it was issued to. Tokens last 8 hours and are renewed with `POST /v1/identity/sessions/refresh`, up to 24 hours after the Google sign-in. A 401 means "signed out".
+- **Roles.** `ADMIN`, `HR`, `HIM`, `IT`, `PROVIDER`, `SCRIBE`. Someone with no roles is still an employee. Roles and active status are read from the database **on every request**, so granting, revoking or deactivating takes effect in every app at once. Roles are managed in **ORCA Admin** (an employee's Access on their profile; the portal's old `/admin/people` redirects there). The first admins come from the API's `BOOTSTRAP_ADMIN_EMAILS`. The API enforces permissions itself (`src/permissions.ts`); an app's own role checks only decide what to show.
+- **Who may call what:**
+
+  | App | API key (in the API) | Can do |
+  | --- | --- | --- |
+  | Public website (`ORCA_Rehab_Website`) | `WEBSITE_API_KEY` | Read a job's application form; submit an application. No sign-in. |
+  | Employee portal (`ORCA_Portal`) | `PORTAL_API_KEY` + user token | Sign-in; HR applicants and anonymous HR messages (HR/ADMIN); organization data (`/v1/org`, under each role's permissions; the portal reads staff and facilities); a provider's own schedule, facilities and hospital logins (`/v1/schedule/me`, `/v1/my`) |
+  | Onboarding (`ORCA_Rehab_Onboarding`) | `ONBOARDING_API_KEY` + user token | Sign-in and roles only |
+  | NOVA (`NOVA`) | `NOVA_API_KEY` + user token | Sign-in and roles; read staff, facilities, assignments and supervision (`/v1/org`, GET only) |
+  | ORCA Admin (`ORCA_Admin_Board`) | `ADMIN_API_KEY` + user token | Sign-in; people and roles; edit staff and facilities; schedule, QuickBooks Time, schedule imports; employee documents; credentialing and hospital logins; operations dashboard; ORCA AI |
+
+- **Running it locally.** No Google Cloud access needed: `cd ORCA_Backend_API && cp .env.example .env.local && npm install && npm run dev` serves `http://localhost:8080` with an embedded Postgres. Point this app at it and give it the same key value the API's `.env.local` has for this app.
+- **Adding a feature.** New data or actions go into the API as a route with a permission check and an audit record, then this app calls it from its server. Deploy the API first (migrations run as a separate Cloud Run job, before the code that needs them), then the app.
+
+### In this app
+
+- **Key:** `ORCA_API_URL` and `ORCA_API_KEY` (= `ADMIN_API_KEY` in the API). Sign-in reuses the employee portal's Google OAuth client, so that client's ID is already in the API's `GOOGLE_CLIENT_IDS`.
+- **Client:** `src/lib/orcaApi.ts` (key + the admin's user token); `src/lib/apiRoute.ts` maps API errors, keeping conflict and warning details. Every `src/app/api/*` route is a thin server-side proxy to one API area: `admin` → `/v1/admin`, `org` → `/v1/org` and `/v1/staff-logins`, `assignments` → `/v1/org`, `schedule` → `/v1/schedule`, `schedule-imports`, `quickbooks-time`, `staff-documents`, `facility-access`, `dashboard`, `ai` → the matching `/v1/...`.
+- **Rules live in the API.** Schedule clashes, QuickBooks Time matching, import parsing, permissions per role and audit all happen there; this app shows the results. A change to those rules is an API change.
+- This app is the only one with ADMIN writes: people and roles, staff and facility edits, the schedule, and revealing stored passwords (each reveal is recorded by the API).
 
 ## Structure
 
