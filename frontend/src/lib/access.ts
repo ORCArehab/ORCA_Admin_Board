@@ -6,6 +6,8 @@
  *   Admin  everything except employee Contracts (unless they also have HR); manages each employee's
  *          Access (roles) and sign-in accounts, all under Employees
  *   HR     Employees, including Contracts; staffing assignments (scribe coverage, credentialed, other)
+ *   HR     also HR document requests (pilot): the queue of employees' requests to view their HR documents.
+ *          HR only, not Admin (unless they also hold HR); the HR documents service re-checks live.
  *   HIM    Facilities, including providers' hospital logins (PointClickCare and others) and facility coverage
  *          (rounding providers, liaisons)
  */
@@ -25,7 +27,7 @@ export const roleLabel = (key: string) => ROLE_OPTIONS.find((r) => r.key === key
 /** People with any of these roles may sign in to ORCA Admin. */
 export const APP_ROLES = ["ADMIN", "HR", "HIM"];
 
-export type Section = "overview" | "providers" | "scribes" | "schedule" | "employees" | "facilities" | "ai";
+export type Section = "overview" | "providers" | "scribes" | "schedule" | "employees" | "facilities" | "ai" | "hr-requests";
 
 const SECTION_ROLES: Record<Section, string[]> = {
   overview: ["ADMIN"],
@@ -35,6 +37,7 @@ const SECTION_ROLES: Record<Section, string[]> = {
   employees: ["ADMIN", "HR"],
   facilities: ["ADMIN", "HIM"],
   ai: ["ADMIN"],
+  "hr-requests": ["HR"],
 };
 
 const has = (roles: readonly string[], allowed: readonly string[]) => roles.some((r) => allowed.includes(r));
@@ -61,7 +64,7 @@ export function assignmentTypesFor(roles: readonly string[]): string[] {
 export function sectionForPath(path: string): Section | null {
   if (path === "/") return "overview";
   const first = path.split("/")[1] ?? "";
-  return (["providers", "scribes", "schedule", "employees", "facilities", "ai"] as const).find((s) => s === first) ?? null;
+  return (["providers", "scribes", "schedule", "employees", "facilities", "ai", "hr-requests"] as const).find((s) => s === first) ?? null;
 }
 
 /** Where someone lands: the first section they can see. */

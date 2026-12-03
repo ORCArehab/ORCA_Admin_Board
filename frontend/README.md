@@ -97,6 +97,22 @@ src/
     schedule/                   schedule types, Monday weeks (week.ts), labels, board projections (board.ts), client + hook
 ```
 
+## HR document requests (pilot)
+
+**HR document requests** (`/hr-requests`) is the HR approvers' queue for the HR documents pilot. It is
+shown only to the **HR** role (not ADMIN without HR, not HIM or HR_LEAD), and only when
+`NEXT_PUBLIC_HR_DOCS_ENABLED=true`. Run it locally on port 3001 (`npx next dev -p 3001`).
+
+- It is the one exception to "the browser only calls this app's /api/*". The queue comes straight from
+  the private `orca-hr-docs` service on ORCA's office server (`https://hr-pilot.orca.internal:8443`, VPN
+  only), called from the browser with that service's own cookie (`src/lib/hrDocs/`). Nothing passes
+  through this app's server or the ORCA API.
+- **YubiKey enrolment and approval** are WebAuthn ceremonies for RP ID `hr-pilot.orca.internal`, so they
+  run on pages the service serves itself (`/hr/enroll`, `/hr/approve/{id}`). This page opens them in a
+  new tab and never calls `navigator.credentials`. **Deny** is a plain call to the service.
+- It shows a clear VPN-off state, a signed-out state (sign-in goes through `GET /hr-requests/handoff`,
+  which gets a one-time code from the ORCA API on the server), a not-HR state, and an enrol-first state.
+
 ## UI rules
 
 - **No overall completion percentage without coverage.** The summary shows Expected, Completed, Outstanding and **Status coverage**.
