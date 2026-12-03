@@ -110,6 +110,10 @@ shown only to the **HR** role (not ADMIN without HR, not HIM or HR_LEAD), and on
 - **YubiKey enrolment and approval** are WebAuthn ceremonies for RP ID `hr-pilot.orca.internal`, so they
   run on pages the service serves itself (`/hr/enroll`, `/hr/approve/{id}`). This page opens them in a
   new tab and never calls `navigator.credentials`. **Deny** is a plain call to the service.
+- **Pilot sign-in (local only):** `HRDOCS_PILOT_SIGNIN=true` with a loopback `ORCA_API_URL` (the pilot
+  Backend API) under `next dev` adds a sign-in form for synthetic `@hrpilot.test` people, no Google.
+  Gate and tests: `src/lib/pilotSignInGate.ts`. `next.config.ts` fails a production build or start with
+  the flag set.
 - It shows a clear VPN-off state, a signed-out state (sign-in goes through `GET /hr-requests/handoff`,
   which gets a one-time code from the ORCA API on the server), a not-HR state, and an enrol-first state.
 

@@ -932,3 +932,6 @@ a.info-primary { color: var(--accent); }
 .hrq-connection p, .hrq-enroll p { margin: 0 0 10px; }
 .hrq-actions { display: inline-flex; gap: 8px; align-items: center; justify-content: flex-end; }
 a.button { display: inline-block; text-decoration: none; }
+.pilot-signin { margin-top: 20px; padding: 12px; border: 1px dashed var(--caution-border); border-radius: var(--radius); text-align: left; display: grid; gap: 8px; font-size: 12px; }
+.pilot-signin p { margin: 0; color: var(--text-muted); }
+.pilot-signin input { padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); }
