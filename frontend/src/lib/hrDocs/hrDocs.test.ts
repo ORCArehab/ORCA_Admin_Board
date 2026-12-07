@@ -8,8 +8,10 @@ import {
   enrollPageUrl,
   handoffCallbackUrl,
   isValidHandoffToken,
+  formatDateTime,
   parseQueue,
-  resolveBaseUrl,
+  parseServiceBase,
+  serviceUrl,
   signInEntryUrl,
 } from "./model";
 
@@ -28,8 +30,13 @@ describe("HR document requests: who sees the queue", () => {
 
 describe("HR document requests: service URLs", () => {
   it("only uses https addresses on the private service", () => {
-    expect(resolveBaseUrl("")).toBe(DEFAULT_HR_DOCS_URL);
-    expect(resolveBaseUrl("http://evil.example")).toBe(DEFAULT_HR_DOCS_URL);
+    expect(parseServiceBase("")).toEqual({ ok: true, baseUrl: DEFAULT_HR_DOCS_URL });
+    expect(parseServiceBase("https://hr-pilot.orca.internal:8443/")).toEqual({ ok: true, baseUrl: DEFAULT_HR_DOCS_URL });
+    for (const bad of ["http://evil.example", "not a url", "https://h.test/path", "https://h.test/?q=1", "https://u:p@h.test"]) expect(parseServiceBase(bad).ok).toBe(false);
+    expect(serviceUrl(DEFAULT_HR_DOCS_URL, "/v1/hr/queue")).toBe("https://hr-pilot.orca.internal:8443/v1/hr/queue");
+    expect(() => serviceUrl(DEFAULT_HR_DOCS_URL, "v1")).toThrow();
+    expect(formatDateTime("garbage")).toBe("—");
+    expect(formatDateTime(null)).toBe("—");
     expect(approvePageUrl(DEFAULT_HR_DOCS_URL, "r 1")).toBe("https://hr-pilot.orca.internal:8443/hr/approve/r%201");
     expect(enrollPageUrl(DEFAULT_HR_DOCS_URL)).toBe("https://hr-pilot.orca.internal:8443/hr/enroll");
     expect(signInEntryUrl(DEFAULT_HR_DOCS_URL, "http://localhost:3001/hr-requests")).toBe(
@@ -63,6 +70,7 @@ describe("HR document requests: parsing", () => {
   it("maps /v1/me to the page's states, including not-HR and enrolment", () => {
     expect(connectionFromProbe(null, null).kind).toBe("unreachable");
     expect(connectionFromProbe(401, null).kind).toBe("signed-out");
+    expect(connectionFromProbe(503, null)).toEqual({ kind: "service-error", status: 503 });
     expect(connectionFromProbe(200, { is_hr: false, roles: [] }).kind).toBe("not-hr");
     expect(connectionFromProbe(200, { is_hr: true, active: false }).kind).toBe("not-hr");
     expect(connectionFromProbe(200, { is_hr: true, display_name: "HR Tester", csrf_token: "c", hr_enrolled: false })).toEqual({ kind: "ready", displayName: "HR Tester", csrfToken: "c", enrolled: false });
@@ -94,5 +102,50 @@ describe("HR document requests: every browser request goes to the private servic
     });
     expect((await client.probe()).kind).toBe("unreachable");
     await expect(client.queue()).rejects.toThrow(/VPN/);
+  });
+
+  it("counts a non-ok /v1/health or a timeout as unreachable", async () => {
+    const health502 = createHrDocsClient(DEFAULT_HR_DOCS_URL, async () => new Response("{}", { status: 502 }));
+    expect((await health502.probe()).kind).toBe("unreachable");
+    const meTimesOut = createHrDocsClient(DEFAULT_HR_DOCS_URL, async (input) => {
+      if (input.endsWith("/v1/health")) return new Response("{}", { status: 200 });
+      throw new DOMException("aborted", "AbortError");
+    });
+    expect((await meTimesOut.probe()).kind).toBe("unreachable");
+  });
+
+  it("never denies without a CSRF token: re-probes once, then asks to sign in again", async () => {
+    const posts: string[] = [];
+    const client = createHrDocsClient(DEFAULT_HR_DOCS_URL, async (input, init) => {
+      const path = new URL(input).pathname;
+      if (init?.method === "POST") posts.push(path);
+      if (path === "/v1/me") return new Response(JSON.stringify({ error: "not_signed_in" }), { status: 401 });
+      return new Response("{}", { status: 200 });
+    });
+    await expect(client.deny("r1")).rejects.toMatchObject({ status: 401, message: /Sign in again/ });
+    expect(posts).toEqual([]);
+  });
+
+  it("keeps the CSRF token when a later probe merely fails, and reports a 401 action as 401", async () => {
+    let up = true;
+    let denyStatus = 200;
+    const headers: Record<string, string>[] = [];
+    const client = createHrDocsClient(DEFAULT_HR_DOCS_URL, async (input, init) => {
+      const path = new URL(input).pathname;
+      if (!up && path === "/v1/health") throw new TypeError("Failed to fetch");
+      if (init?.method === "POST") {
+        headers.push((init.headers as Record<string, string>) ?? {});
+        return new Response("{}", { status: denyStatus });
+      }
+      return new Response(JSON.stringify(path === "/v1/me" ? { is_hr: true, csrf_token: "c" } : { ok: true }), { status: 200 });
+    });
+    await client.probe();
+    up = false;
+    await client.probe();
+    up = true;
+    await client.deny("r1");
+    expect(headers[0]["X-CSRF-Token"]).toBe("c");
+    denyStatus = 401;
+    await expect(client.deny("r2")).rejects.toMatchObject({ status: 401 });
   });
 });

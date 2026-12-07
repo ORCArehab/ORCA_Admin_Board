@@ -1,16 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createHrDocsClient, HrDocsError } from "@/lib/hrDocs/client";
-import { approvePageUrl, enrollPageUrl, signInEntryUrl, type Connection, type QueueItem } from "@/lib/hrDocs/model";
+import { approvePageUrl, enrollPageUrl, formatDateTime, signInEntryUrl, type Connection, type QueueItem } from "@/lib/hrDocs/model";
 import { PageHeader, Section } from "@/components/ui";
 
 const QUEUE_POLL_MS = 15_000;
-
-function formatWhen(iso: string | null) {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "short" });
-}
 
 /**
  * HR document requests (pilot). Runs entirely in the browser against the private service on ORCA's
@@ -24,43 +19,75 @@ export function HrRequestsScreen({ baseUrl, signInNotice }: { baseUrl: string; s
   const [error, setError] = useState<string | null>(null);
   const [denying, setDenying] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    const c = await client.probe();
-    setConnection(c);
-    if (c.kind !== "ready") {
-      setItems(null);
-      return;
-    }
-    try {
-      setItems(await client.queue());
-      setError(null);
-    } catch (e) {
-      setError(e instanceof HrDocsError ? e.message : "The queue couldn't be loaded.");
-    }
-  }, [client]);
+  // Each refresh gets a sequence number; only the latest may write state. Background refreshes are
+  // skipped while one is in flight; refreshes after an action ("force") supersede it.
+  const seq = useRef(0);
+  const inFlight = useRef(false);
+
+  const signedOut = useCallback(() => {
+    seq.current += 1;
+    inFlight.current = false;
+    setConnection({ kind: "signed-out" });
+    setItems(null);
+  }, []);
+
+  const refresh = useCallback(
+    async (force = false) => {
+      if (inFlight.current && !force) return;
+      const mine = ++seq.current;
+      inFlight.current = true;
+      try {
+        const c = await client.probe();
+        if (mine !== seq.current) return;
+        setConnection(c);
+        if (c.kind !== "ready") {
+          setItems(null);
+          return;
+        }
+        try {
+          const queue = await client.queue();
+          if (mine !== seq.current) return;
+          setItems(queue);
+          setError(null);
+        } catch (e) {
+          if (mine !== seq.current) return;
+          if (e instanceof HrDocsError && e.status === 401) return signedOut();
+          setError(e instanceof HrDocsError ? e.message : "The queue couldn't be loaded.");
+        }
+      } finally {
+        if (mine === seq.current) inFlight.current = false;
+      }
+    },
+    [client, signedOut],
+  );
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refresh();
+    void refresh(true);
     const onFocus = () => void refresh();
+    const onVisible = () => {
+      if (!document.hidden) void refresh();
+    };
     window.addEventListener("focus", onFocus);
-    const t = setInterval(() => void refresh(), QUEUE_POLL_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    const t = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, QUEUE_POLL_MS);
     return () => {
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
       clearInterval(t);
     };
   }, [refresh]);
 
-  const host = new URL(baseUrl).host;
   const returnTo = typeof window === "undefined" ? "" : `${window.location.origin}/hr-requests`;
   const retry = (
-    <button type="button" className="button" onClick={() => void refresh()} data-testid="hrq-retry">
+    <button type="button" className="button" onClick={() => void refresh(true)} data-testid="hrq-retry">
       Check again
     </button>
   );
 
   return (
-    <>
+    <div className="hrq">
       <PageHeader
         title="HR document requests"
         description="Employees' requests to view their own HR documents. Approving needs your YubiKey and opens a 5-minute viewing window for that employee only. Pilot: VPN only."
@@ -71,11 +98,17 @@ export function HrRequestsScreen({ baseUrl, signInNotice }: { baseUrl: string; s
         {connection.kind === "checking" && <p className="muted">Connecting to the HR documents service…</p>}
         {connection.kind === "unreachable" && (
           <>
-            <h2>Not connected to the ORCA VPN</h2>
+            <h2>Can&apos;t reach the HR documents service</h2>
+            <p>Can&apos;t reach the HR documents service: VPN off, or this device doesn&apos;t trust it yet. Ask IT if the VPN is on.</p>
+            {retry}
+          </>
+        )}
+        {connection.kind === "service-error" && (
+          <>
+            <h2>The HR documents service had a problem</h2>
             <p>
-              The HR documents service runs on ORCA&apos;s office server ({host}) and is reachable only over the ORCA VPN
-              (WireGuard). Turn the VPN on and check again. If the VPN is on, this computer may not trust the office
-              server&apos;s certificate yet.
+              You&apos;re connected, but the service answered with an error ({connection.status}). Try again in a moment; if it
+              keeps happening, tell IT.
             </p>
             {retry}
           </>
@@ -151,7 +184,7 @@ export function HrRequestsScreen({ baseUrl, signInNotice }: { baseUrl: string; s
                         {item.requesterEmail && item.requesterEmail !== item.requesterName && <div className="muted">{item.requesterEmail}</div>}
                       </td>
                       <td>{item.documentLabel}</td>
-                      <td>{formatWhen(item.createdAt)}</td>
+                      <td>{formatDateTime(item.createdAt)}</td>
                       <td className="align-right">
                         <span className="hrq-actions">
                           {connection.enrolled ? (
@@ -177,8 +210,9 @@ export function HrRequestsScreen({ baseUrl, signInNotice }: { baseUrl: string; s
                               setDenying(item.requestId);
                               try {
                                 await client.deny(item.requestId);
-                                await refresh();
+                                await refresh(true);
                               } catch (e) {
+                                if (e instanceof HrDocsError && e.status === 401) return signedOut();
                                 setError(e instanceof HrDocsError ? e.message : "Deny didn't go through.");
                               } finally {
                                 setDenying(null);
@@ -201,6 +235,19 @@ export function HrRequestsScreen({ baseUrl, signInNotice }: { baseUrl: string; s
           </p>
         </Section>
       )}
-    </>
+    </div>
+  );
+}
+
+/** Shown instead of the queue when NEXT_PUBLIC_HR_DOCS_URL is set but invalid. */
+export function HrDocsConfigError({ message }: { message: string }) {
+  return (
+    <div className="hrq">
+      <PageHeader title="HR document requests" />
+      <div className="panel hrq-connection" data-testid="hrq-config-error" role="alert">
+        <h2>HR documents isn&apos;t set up correctly</h2>
+        <p>{message} This is a setup problem: tell IT.</p>
+      </div>
+    </div>
   );
 }

@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { HrRequestsScreen } from "@/components/hrDocs/HrRequestsScreen";
+import { HrDocsConfigError, HrRequestsScreen } from "@/components/hrDocs/HrRequestsScreen";
 import { canSee } from "@/lib/access";
-import { hrDocsBaseUrl, isHrDocsEnabled } from "@/lib/hrDocs/model";
+import { hrDocsServiceBase, isHrDocsEnabled } from "@/lib/hrDocs/model";
 
 export const metadata: Metadata = { title: "HR document requests" };
 
@@ -18,9 +18,11 @@ export default async function HrRequestsPage({ searchParams }: PageProps<"/hr-re
   if (!session?.user) redirect("/sign-in");
   if (!isHrDocsEnabled() || !canSee(session.user.roles ?? [], "hr-requests")) notFound();
   const { signin } = await searchParams;
+  const base = hrDocsServiceBase();
+  if (!base.ok) return <HrDocsConfigError message={base.error} />;
   return (
     <HrRequestsScreen
-      baseUrl={hrDocsBaseUrl()}
+      baseUrl={base.baseUrl}
       signInNotice={typeof signin === "string" ? (SIGN_IN_NOTICES[signin] ?? null) : null}
     />
   );

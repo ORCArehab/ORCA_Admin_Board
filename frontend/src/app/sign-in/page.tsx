@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { AuthError } from "next-auth";
+import { redirect } from "next/navigation";
 import { signIn } from "@/auth";
 import { PILOT_PROVIDER_ID } from "@/lib/pilotSignInGate";
 import { pilotGate } from "@/lib/session";
@@ -33,7 +35,13 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
             data-testid="pilot-signin-form"
             action={async (formData: FormData) => {
               "use server";
-              await signIn(PILOT_PROVIDER_ID, { email: String(formData.get("email") ?? ""), redirectTo });
+              try {
+                await signIn(PILOT_PROVIDER_ID, { email: String(formData.get("email") ?? ""), redirectTo });
+              } catch (error) {
+                // A refused pilot sign-in throws (CredentialsSignin); success throws Next's redirect, which must pass through.
+                if (error instanceof AuthError) redirect("/access-denied?error=CredentialsSignin");
+                throw error;
+              }
             }}
           >
             <strong>HR docs pilot · local only</strong>

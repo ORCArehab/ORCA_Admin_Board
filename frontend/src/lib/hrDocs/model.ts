@@ -14,19 +14,52 @@ export const DEFAULT_HR_DOCS_URL = "https://hr-pilot.orca.internal:8443";
 /** The pilot is off unless NEXT_PUBLIC_HR_DOCS_ENABLED=true. */
 export const isHrDocsEnabled = () => process.env.NEXT_PUBLIC_HR_DOCS_ENABLED === "true";
 
-export function resolveBaseUrl(configured: string | undefined | null): string {
-  const value = (configured ?? "").trim().replace(/\/+$/, "");
-  if (!value) return DEFAULT_HR_DOCS_URL;
+export type ServiceBase = { ok: true; baseUrl: string } | { ok: false; error: string };
+
+/**
+ * Reads the configured service address. Unset → the pilot default. A value that is set must be an
+ * https origin with no path, query, fragment or credentials; anything else is a configuration error,
+ * never a silent fallback to the default.
+ */
+export function parseServiceBase(configured: string | undefined | null): ServiceBase {
+  const value = (configured ?? "").trim();
+  if (!value) return { ok: true, baseUrl: DEFAULT_HR_DOCS_URL };
+  let url: URL;
   try {
-    const url = new URL(value);
-    if (url.protocol !== "https:") return DEFAULT_HR_DOCS_URL;
-    return url.origin + url.pathname.replace(/\/+$/, "");
+    url = new URL(value);
   } catch {
-    return DEFAULT_HR_DOCS_URL;
+    return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL is not a valid URL." };
   }
+  if (url.protocol !== "https:") return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must use https." };
+  if (url.username || url.password) return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must not contain credentials." };
+  if ((url.pathname !== "/" && url.pathname !== "") || url.search || url.hash) {
+    return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must be an origin only (no path, query or fragment)." };
+  }
+  return { ok: true, baseUrl: url.origin };
 }
 
-export const hrDocsBaseUrl = () => resolveBaseUrl(process.env.NEXT_PUBLIC_HR_DOCS_URL);
+/** The service's address, or a configuration error (logged) when NEXT_PUBLIC_HR_DOCS_URL is set but invalid. */
+export function hrDocsServiceBase(): ServiceBase {
+  const base = parseServiceBase(process.env.NEXT_PUBLIC_HR_DOCS_URL);
+  if (!base.ok) console.error(`[hr-requests] configuration error: ${base.error}`);
+  return base;
+}
+
+/** The one way every service URL is built: the configured origin plus an absolute path and optional query. */
+export function serviceUrl(baseUrl: string, path: string, params: Record<string, string> = {}): string {
+  if (!path.startsWith("/")) throw new Error("service paths are absolute");
+  const url = new URL(path, baseUrl);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return url.toString();
+}
+
+/** A date for display, or "—" when it is missing or unparseable. */
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "short" });
+}
 
 export interface QueueItem {
   requestId: string;
@@ -70,6 +103,7 @@ export type Connection =
   | { kind: "checking" }
   | { kind: "unreachable" }
   | { kind: "refused" }
+  | { kind: "service-error"; status: number }
   | { kind: "signed-out" }
   | { kind: "not-hr" }
   | { kind: "ready"; displayName: string | null; csrfToken: string | null; enrolled: boolean };
@@ -91,18 +125,16 @@ export function connectionFromProbe(status: number | null, body: unknown): Conne
       enrolled: b.hr_enrolled === true || b.webauthn_enrolled === true,
     };
   }
-  return { kind: "unreachable" };
+  // Any other answer (5xx, or an unexpected 4xx): the service is up but misbehaving. Don't blame the VPN.
+  return { kind: "service-error", status };
 }
 
 /** The service's own WebAuthn pages. Opened in a new tab; the ceremony runs on the service's origin. */
-export const approvePageUrl = (baseUrl: string, requestId: string) => `${baseUrl}/hr/approve/${encodeURIComponent(requestId)}`;
-export const enrollPageUrl = (baseUrl: string) => `${baseUrl}/hr/enroll`;
+export const approvePageUrl = (baseUrl: string, requestId: string) => serviceUrl(baseUrl, `/hr/approve/${encodeURIComponent(requestId)}`);
+export const enrollPageUrl = (baseUrl: string) => serviceUrl(baseUrl, "/hr/enroll");
 
 export function signInEntryUrl(baseUrl: string, returnTo: string): string {
-  const url = new URL("/v1/auth/sign-in", baseUrl);
-  url.searchParams.set("return_to", returnTo);
-  url.searchParams.set("via", "admin");
-  return url.toString();
+  return serviceUrl(baseUrl, "/v1/auth/sign-in", { return_to: returnTo, via: "admin" });
 }
 
 /** Sign-in handoff (see the HR docs pilot CONTRACT): the service's state and the API's code are 43-char base64url. */
@@ -110,10 +142,7 @@ export const HANDOFF_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const isValidHandoffToken = (value: unknown): value is string => typeof value === "string" && HANDOFF_TOKEN_PATTERN.test(value);
 
 export function handoffCallbackUrl(baseUrl: string, code: string, state: string): string {
-  const url = new URL("/v1/auth/callback", baseUrl);
-  url.searchParams.set("code", code);
-  url.searchParams.set("state", state);
-  return url.toString();
+  return serviceUrl(baseUrl, "/v1/auth/callback", { code, state });
 }
 
 export function errorMessage(status: number, body: unknown): string {
