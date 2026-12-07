@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { canSee, type Section } from "@/lib/access";
+import { isHrDocsEnabled } from "@/lib/hrDocs/model";
 import { useRoles } from "./RolesProvider";
 
 interface NavItem {
@@ -23,6 +24,10 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Employees", href: "/employees", section: "employees", isActive: (p) => p.startsWith("/employees") },
   { label: "Facilities", href: "/facilities", section: "facilities", isActive: (p) => p.startsWith("/facilities") },
   { label: "ORCA AI", href: "/ai", section: "ai", isActive: (p) => p.startsWith("/ai") },
+  // HR documents pilot (VPN-only service), shown only where the pilot is switched on.
+  ...(isHrDocsEnabled()
+    ? [{ label: "HR document requests", href: "/hr-requests", section: "hr-requests", isActive: (p) => p.startsWith("/hr-requests") } satisfies NavItem]
+    : []),
 ];
 
 /** The employee portal, linked from the nav so admins can get back to it. */

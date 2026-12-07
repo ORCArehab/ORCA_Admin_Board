@@ -1,7 +1,9 @@
 import "server-only";
 import NextAuth from "next-auth";
 import Google, { type GoogleProfile } from "next-auth/providers/google";
-import { refreshWithApi, signInWithApi, type SignInOutcome } from "@/lib/session";
+import Credentials from "next-auth/providers/credentials";
+import { PILOT_PROVIDER_ID } from "@/lib/pilotSignInGate";
+import { pilotGate, refreshWithApi, signInWithApi, signInWithPilot, type SignInOutcome } from "@/lib/session";
 
 /** ORCA's Google Workspace domain. Unset = nobody can sign in (fail closed). */
 const allowedDomain = process.env.ALLOWED_GOOGLE_DOMAIN?.trim().toLowerCase() || null;
@@ -21,6 +23,28 @@ const SIGN_IN_ERRORS: Record<Extract<SignInOutcome, { ok: false }>["reason"], st
  * Auth.js passes the same `account` object to both within one request.
  */
 const pendingSignIns = new WeakMap<object, Extract<SignInOutcome, { ok: true }>>();
+
+/**
+ * HR docs PILOT sign-in (synthetic @hrpilot.test people, pilot Backend API on this Mac). Registered
+ * only when pilotGate() passes; see src/lib/pilotSignInGate.ts.
+ */
+const pilotOutcomes = new WeakMap<object, Extract<SignInOutcome, { ok: true }>>();
+const pilotProviders = pilotGate().enabled
+  ? [
+      Credentials({
+        id: PILOT_PROVIDER_ID,
+        name: "HR docs pilot (synthetic accounts)",
+        credentials: { email: { label: "Pilot email", type: "email" } },
+        async authorize(credentials) {
+          const outcome = await signInWithPilot(credentials?.email);
+          if (!outcome.ok) return null;
+          const user = { id: outcome.user.id, email: outcome.user.email, name: outcome.user.name };
+          pilotOutcomes.set(user, outcome);
+          return user;
+        },
+      }),
+    ]
+  : [];
 
 function isOrcaWorkspaceAccount(profile: GoogleProfile | undefined) {
   if (!allowedDomain || !profile?.email || profile.email_verified !== true) return false;
@@ -44,6 +68,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         },
       },
     }),
+    ...pilotProviders,
   ],
   session: {
     strategy: "jwt",
@@ -53,7 +78,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   pages: { signIn: "/sign-in", error: "/access-denied" },
   callbacks: {
-    async signIn({ profile, account }) {
+    async signIn({ profile, account, user }) {
+      if (account?.provider === PILOT_PROVIDER_ID) {
+        // Re-checked here, not only when the provider was registered.
+        const outcome = pilotGate().enabled ? pilotOutcomes.get(user) : undefined;
+        if (!outcome) return false;
+        pendingSignIns.set(account, outcome);
+        return true;
+      }
       const googleProfile = profile as GoogleProfile | undefined;
       if (!isOrcaWorkspaceAccount(googleProfile) || !account) {
         console.warn("[auth] rejected sign-in: not an ORCA Workspace account");

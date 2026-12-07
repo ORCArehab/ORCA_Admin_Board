@@ -926,3 +926,12 @@ a.info-primary { color: var(--accent); }
 .chip.is-draft { border-style: dashed; opacity: 0.85; }
 .chip-draft { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--caution); margin-left: 4px; }
 .quickbooks-overlaps { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text-muted); }
+
+/* ── HR document requests (pilot) ──────────────────────── */
+.hrq-connection, .hrq-enroll { margin-bottom: 20px; }
+.hrq-connection p, .hrq-enroll p { margin: 0 0 10px; }
+.hrq-actions { display: inline-flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.hrq a.button { display: inline-block; text-decoration: none; }
+.pilot-signin { margin-top: 20px; padding: 12px; border: 1px dashed var(--caution-border); border-radius: var(--radius); text-align: left; display: grid; gap: 8px; font-size: 12px; }
+.pilot-signin p { margin: 0; color: var(--text-muted); }
+.pilot-signin input { padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); }

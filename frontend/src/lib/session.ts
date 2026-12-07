@@ -1,6 +1,7 @@
 import "server-only";
 import { canUseApp } from "@/lib/access";
 import { OrcaApiError, orcaApiRequest } from "@/lib/orcaApi";
+import { isPilotEmail, pilotSignInGate, type PilotGate } from "@/lib/pilotSignInGate";
 
 /** The signed-in person (Admin or HR), as shown in the app. */
 export interface AdminUser {
@@ -59,6 +60,35 @@ export async function signInWithApi(idToken: string | undefined, image: string |
     if (error instanceof OrcaApiError && error.status === 403) return { ok: false, reason: "disabled" };
     if (error instanceof OrcaApiError && error.status === 409) return { ok: false, reason: "conflict" };
     console.error("[auth] ORCA API sign-in failed", { error: String(error) });
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+/**
+ * HR docs PILOT sign-in (local only, synthetic people, no Google). Off unless every condition in
+ * pilotSignInGate.ts holds (never in a production build, explicit HRDOCS_PILOT_SIGNIN=true, loopback
+ * ORCA_API_URL, @hrpilot.test email). The pilot Backend API's DEV-ONLY POST /dev/identity/sessions
+ * returns what /v1/identity/sessions does, so the rest of the session runs unchanged.
+ */
+export function pilotGate(): PilotGate {
+  return pilotSignInGate(process.env, "ORCA_API_URL");
+}
+
+export async function signInWithPilot(email: unknown): Promise<SignInOutcome> {
+  const gate = pilotGate();
+  if (!isPilotEmail(gate, email)) return { ok: false, reason: "disabled" };
+  try {
+    const response = await orcaApiRequest<ApiSessionResponse>("/dev/identity/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: email.trim().toLowerCase() }),
+    });
+    if (!isPilotEmail(gate, response.person?.email)) return { ok: false, reason: "disabled" };
+    if (!canUseApp(response.person.roles)) return { ok: false, reason: "not-admin" };
+    return { ok: true, ...toResult(response, null) };
+  } catch (error) {
+    if (error instanceof OrcaApiError && error.status === 403) return { ok: false, reason: "disabled" };
+    console.error("[auth] pilot sign-in failed", { status: error instanceof OrcaApiError ? error.status : null });
     return { ok: false, reason: "unavailable" };
   }
 }

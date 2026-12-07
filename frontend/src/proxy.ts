@@ -15,7 +15,8 @@ export default auth((req) => {
 
   if (!req.auth) {
     const signInUrl = new URL("/sign-in", req.nextUrl.origin);
-    signInUrl.searchParams.set("callbackUrl", pathname);
+    // Keep the query too, so an interrupted /hr-requests/handoff?state=… resumes after sign-in.
+    signInUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
     return NextResponse.redirect(signInUrl);
   }
   const roles = req.auth.user?.roles ?? [];
