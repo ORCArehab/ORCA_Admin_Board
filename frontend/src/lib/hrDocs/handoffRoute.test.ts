@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Contract-level check of GET /hr-requests/handoff with the session and ORCA API mocked.
 vi.mock("server-only", () => ({}));
@@ -25,9 +25,21 @@ const call = (state: string) => GET(new NextRequest(`http://localhost:3001/hr-re
 const signedIn = (roles: string[]) => auth.mockResolvedValue({ user: { id: "p", email: "e@example.test", name: "n", image: null, roles } });
 
 describe("GET /hr-requests/handoff", () => {
+  afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_HR_DOCS_ENABLED", "true");
     auth.mockReset();
     orcaApiRequest.mockReset();
+  });
+
+  it("is a 404 when the pilot is off, and never calls the API", async () => {
+    signedIn(["HR"]);
+    for (const value of ["", "false", "1"]) {
+      vi.stubEnv("NEXT_PUBLIC_HR_DOCS_ENABLED", value);
+      expect((await call(STATE)).status).toBe(404);
+    }
+    expect(orcaApiRequest).not.toHaveBeenCalled();
+    expect(auth).not.toHaveBeenCalled();
   });
 
   it("gets a code for an HR approver and 303s to the fixed service callback", async () => {
