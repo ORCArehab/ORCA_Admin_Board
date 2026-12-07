@@ -104,16 +104,22 @@ shown only to the **HR** role (not ADMIN without HR, not HIM or HR_LEAD), and on
 `NEXT_PUBLIC_HR_DOCS_ENABLED=true`. Run it locally on port 3001 (`npx next dev -p 3001`).
 
 - It is the one exception to "the browser only calls this app's /api/*". The queue comes straight from
-  the private `orca-hr-docs` service on ORCA's office server (`https://hr-pilot.orca.internal:8443`, VPN
+  the private `orca-hr-docs` service on ORCA's office server (`NEXT_PUBLIC_HR_DOCS_URL`: in production
+  `https://hrdocs.orcarehab.com:8443`, required there; locally it falls back to the pilot service; VPN
   only), called from the browser with that service's own cookie (`src/lib/hrDocs/`). Nothing passes
   through this app's server or the ORCA API.
-- **YubiKey enrolment and approval** are WebAuthn ceremonies for RP ID `hr-pilot.orca.internal`, so they
+- **YubiKey enrolment and approval** are WebAuthn ceremonies for the service's own hostname as RP ID
+  (`hrdocs.orcarehab.com` in production, `hr-pilot.orca.internal` for the pilot), so they
   run on pages the service serves itself (`/hr/enroll`, `/hr/approve/{id}`). This page opens them in a
   new tab and never calls `navigator.credentials`. **Deny** is a plain call to the service.
 - **Pilot sign-in (local only):** `HRDOCS_PILOT_SIGNIN=true` with a loopback `ORCA_API_URL` (the pilot
   Backend API) under `next dev` adds a sign-in form for synthetic `@hrpilot.test` people, no Google.
   Gate and tests: `src/lib/pilotSignInGate.ts`. `next.config.ts` fails a production build or start with
   the flag set.
+- **Cookies:** in production ORCA Admin (`admin.orcarehab.com`) and the service (`hrdocs.orcarehab.com`)
+  are same-site, so the service's `SameSite=Lax` cookie rides on `credentials: "include"` in every browser;
+  nothing relies on third-party cookies. Local development from `localhost` is cross-site and only works
+  while the pilot service sends `SameSite=None`.
 - It shows a clear VPN-off state, a signed-out state (sign-in goes through `GET /hr-requests/handoff`,
   which gets a one-time code from the ORCA API on the server), a not-HR state, and an enrol-first state.
 

@@ -4,7 +4,7 @@
  * WireGuard VPN; this app's browser page talks to it directly. Nothing here goes through this app's
  * server, Vercel, or the ORCA Backend API.
  *
- * YubiKey enrolment and approval are WebAuthn ceremonies for RP ID hr-pilot.orca.internal, so they
+ * YubiKey enrolment and approval are WebAuthn ceremonies for the service's own hostname as RP ID, so they
  * must run on a page served by the service itself (/hr/enroll, /hr/approve/{id}). This app only opens
  * those pages; it never calls navigator.credentials.
  */
@@ -17,13 +17,18 @@ export const isHrDocsEnabled = () => process.env.NEXT_PUBLIC_HR_DOCS_ENABLED ===
 export type ServiceBase = { ok: true; baseUrl: string } | { ok: false; error: string };
 
 /**
- * Reads the configured service address. Unset → the pilot default. A value that is set must be an
- * https origin with no path, query, fragment or credentials; anything else is a configuration error,
- * never a silent fallback to the default.
+ * Reads the configured service address (NEXT_PUBLIC_HR_DOCS_URL; production:
+ * https://hrdocs.orcarehab.com:8443). Unset → the pilot default, but only outside production: a
+ * production build never falls back to the pilot host, and an unset value is a configuration error.
+ * A value that is set must be an https origin with no path, query, fragment or credentials; anything
+ * else is a configuration error, never a silent fallback.
  */
-export function parseServiceBase(configured: string | undefined | null): ServiceBase {
+export function parseServiceBase(configured: string | undefined | null, { production = false }: { production?: boolean } = {}): ServiceBase {
   const value = (configured ?? "").trim();
-  if (!value) return { ok: true, baseUrl: DEFAULT_HR_DOCS_URL };
+  if (!value) {
+    if (production) return { ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must be set in production." };
+    return { ok: true, baseUrl: DEFAULT_HR_DOCS_URL };
+  }
   let url: URL;
   try {
     url = new URL(value);
@@ -40,7 +45,7 @@ export function parseServiceBase(configured: string | undefined | null): Service
 
 /** The service's address, or a configuration error (logged) when NEXT_PUBLIC_HR_DOCS_URL is set but invalid. */
 export function hrDocsServiceBase(): ServiceBase {
-  const base = parseServiceBase(process.env.NEXT_PUBLIC_HR_DOCS_URL);
+  const base = parseServiceBase(process.env.NEXT_PUBLIC_HR_DOCS_URL, { production: process.env.NODE_ENV === "production" });
   if (!base.ok) console.error(`[hr-requests] configuration error: ${base.error}`);
   return base;
 }

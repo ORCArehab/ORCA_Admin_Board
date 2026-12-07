@@ -1,6 +1,7 @@
 /**
  * Browser-only client for the private HR documents service. Requests go straight from the HR
- * approver's browser to hr-pilot.orca.internal (VPN only) with the service's own session cookie.
+ * approver's browser to the configured service origin (VPN only) with the service's own session cookie,
+ * sent by `credentials: "include"` (same-site in production, so the cookie can be SameSite=Lax).
  */
 import { connectionFromProbe, errorMessage, parseQueue, serviceUrl, type Connection, type QueueItem } from "./model";
 

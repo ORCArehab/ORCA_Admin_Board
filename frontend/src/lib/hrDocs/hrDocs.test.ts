@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { canSee, homeFor, sectionForPath } from "@/lib/access";
 import { createHrDocsClient } from "./client";
 import {
@@ -7,6 +7,7 @@ import {
   connectionFromProbe,
   enrollPageUrl,
   handoffCallbackUrl,
+  hrDocsServiceBase,
   isValidHandoffToken,
   formatDateTime,
   parseQueue,
@@ -42,6 +43,24 @@ describe("HR document requests: service URLs", () => {
     expect(signInEntryUrl(DEFAULT_HR_DOCS_URL, "http://localhost:3001/hr-requests")).toBe(
       "https://hr-pilot.orca.internal:8443/v1/auth/sign-in?return_to=http%3A%2F%2Flocalhost%3A3001%2Fhr-requests&via=admin",
     );
+  });
+
+  it("never falls back to the pilot host in production", () => {
+    expect(parseServiceBase(undefined, { production: true })).toEqual({ ok: false, error: "NEXT_PUBLIC_HR_DOCS_URL must be set in production." });
+    expect(parseServiceBase("https://hrdocs.orcarehab.com:8443", { production: true })).toEqual({ ok: true, baseUrl: "https://hrdocs.orcarehab.com:8443" });
+    expect(parseServiceBase(undefined)).toEqual({ ok: true, baseUrl: DEFAULT_HR_DOCS_URL });
+    expect(approvePageUrl("https://hrdocs.orcarehab.com:8443", "r1")).toBe("https://hrdocs.orcarehab.com:8443/hr/approve/r1");
+  });
+
+  it("reads NODE_ENV for the production rule", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_HR_DOCS_URL", "");
+    expect(hrDocsServiceBase().ok).toBe(false);
+    vi.stubEnv("NODE_ENV", "development");
+    expect(hrDocsServiceBase()).toEqual({ ok: true, baseUrl: DEFAULT_HR_DOCS_URL });
+    vi.unstubAllEnvs();
+    quiet.mockRestore();
   });
 
   it("validates handoff state and code and builds the fixed callback", () => {
