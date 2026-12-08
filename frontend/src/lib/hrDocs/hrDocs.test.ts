@@ -168,3 +168,28 @@ describe("HR document requests: every browser request goes to the private servic
     await expect(client.deny("r2")).rejects.toMatchObject({ status: 401 });
   });
 });
+
+describe("parseActivity", () => {
+  it("keeps known events in order and drops unknown or malformed ones", async () => {
+    const { parseActivity } = await import("./model");
+    const a = parseActivity({
+      events: [
+        { at: "2026-12-07T23:04:37Z", type: "viewed", document_label: "License.pdf", request_id: "r2", by: null },
+        { at: "2026-12-07T23:04:25Z", type: "approved", document_label: "License.pdf", request_id: "r2", by: "Brian Yamada" },
+        { at: "2026-12-07T23:00:00Z", type: "deleted_everything", document_label: "x" },
+        "garbage",
+        { at: "2026-12-07T22:46:23Z", type: "uploaded" },
+      ],
+      truncated: true,
+    });
+    expect(a.truncated).toBe(true);
+    expect(a.events.map((e) => e.type)).toEqual(["viewed", "approved", "uploaded"]);
+    expect(a.events[1]!.by).toBe("Brian Yamada");
+    expect(a.events[2]!.documentLabel).toBe("Document");
+  });
+
+  it("treats a non-object body as no activity", async () => {
+    const { parseActivity } = await import("./model");
+    expect(parseActivity(null)).toEqual({ events: [], truncated: false });
+  });
+});

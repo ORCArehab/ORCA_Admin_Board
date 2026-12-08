@@ -104,6 +104,49 @@ export function parseQueue(raw: unknown): QueueItem[] {
   return items;
 }
 
+/** One line of an employee's HR documents activity (GET /v1/hr/people/{person_id}/activity). */
+export type ActivityType = "uploaded" | "requested" | "approved" | "denied" | "viewed";
+export interface ActivityEvent {
+  at: string | null;
+  type: ActivityType;
+  documentLabel: string;
+  requestId: string | null;
+  by: string | null;
+}
+export interface Activity {
+  events: ActivityEvent[];
+  truncated: boolean;
+}
+const ACTIVITY_TYPES: readonly string[] = ["uploaded", "requested", "approved", "denied", "viewed"];
+export const ACTIVITY_LABELS: Record<ActivityType, string> = {
+  uploaded: "Uploaded",
+  requested: "Requested to view",
+  approved: "Request approved",
+  denied: "Request denied",
+  viewed: "Viewed",
+};
+
+/** Reads the activity body. Unknown event types and malformed entries are dropped, never shown raw. */
+export function parseActivity(raw: unknown): Activity {
+  const b = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const list = Array.isArray(b.events) ? b.events : [];
+  const events: ActivityEvent[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    const type = str(e.type);
+    if (!type || !ACTIVITY_TYPES.includes(type)) continue;
+    events.push({
+      at: str(e.at),
+      type: type as ActivityType,
+      documentLabel: str(e.document_label) ?? "Document",
+      requestId: str(e.request_id),
+      by: str(e.by),
+    });
+  }
+  return { events, truncated: b.truncated === true };
+}
+
 export type Connection =
   | { kind: "checking" }
   | { kind: "unreachable" }

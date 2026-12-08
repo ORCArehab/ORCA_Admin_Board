@@ -11,7 +11,7 @@ describe("who can use ORCA Admin and see what", () => {
   });
 
   it("gives HR Employees only; Admin everything", () => {
-    for (const section of ["overview", "providers", "scribes", "schedule", "facilities", "ai"] as const) {
+    for (const section of ["schedule", "facilities", "ai"] as const) {
       expect(canSee(["HR"], section)).toBe(false);
       expect(canSee(["ADMIN"], section)).toBe(true);
     }
@@ -20,7 +20,7 @@ describe("who can use ORCA Admin and see what", () => {
   });
 
   it("gives HIM Facilities only, including facility access", () => {
-    for (const section of ["overview", "providers", "scribes", "schedule", "employees", "ai"] as const) expect(canSee(["HIM"], section)).toBe(false);
+    for (const section of ["schedule", "employees", "ai"] as const) expect(canSee(["HIM"], section)).toBe(false);
     expect(canSee(["HIM"], "facilities")).toBe(true);
     expect(canManageFacilityAccess(["HIM"])).toBe(true);
     expect(canManageFacilityAccess(["ADMIN"])).toBe(true);
@@ -41,15 +41,17 @@ describe("who can use ORCA Admin and see what", () => {
   });
 
   it("maps pages to sections and sends people to the first page they can see", () => {
-    expect(sectionForPath("/")).toBe("overview");
+    expect(sectionForPath("/")).toBeNull(); // no overview: the home page redirects to homeFor()
+    expect(sectionForPath("/providers")).toBeNull(); // removed pages
+    expect(sectionForPath("/scribes")).toBeNull();
     expect(sectionForPath("/employees/123")).toBe("employees");
     expect(sectionForPath("/schedule")).toBe("schedule");
     expect(sectionForPath("/ai/imports/123")).toBe("ai");
     expect(sectionForPath("/people")).toBeNull(); // now part of Employees; the page redirects
     expect(sectionForPath("/something-else")).toBeNull();
-    expect(homeFor(["ADMIN"])).toBe("/");
+    expect(homeFor(["ADMIN"])).toBe("/schedule");
     expect(homeFor(["HR"])).toBe("/employees");
-    expect(homeFor(["ADMIN", "HR"])).toBe("/");
+    expect(homeFor(["ADMIN", "HR"])).toBe("/schedule");
   });
 
   it("labels roles for people, falling back to the key", () => {

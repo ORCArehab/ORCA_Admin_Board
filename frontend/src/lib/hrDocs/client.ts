@@ -3,7 +3,7 @@
  * approver's browser to the configured service origin (VPN only) with the service's own session cookie,
  * sent by `credentials: "include"` (same-site in production, so the cookie can be SameSite=Lax).
  */
-import { connectionFromProbe, errorMessage, parseQueue, serviceUrl, type Connection, type QueueItem } from "./model";
+import { connectionFromProbe, errorMessage, parseActivity, parseQueue, serviceUrl, type Activity, type Connection, type QueueItem } from "./model";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -95,6 +95,11 @@ export function createHrDocsClient(baseUrl: string, fetchImpl: FetchLike = (i, i
 
     async queue(): Promise<QueueItem[]> {
       return parseQueue(await call("/v1/hr/queue"));
+    },
+
+    /** One employee's HR documents activity (HR only; the service re-checks the role and audits the lookup). */
+    async activity(personId: string): Promise<Activity> {
+      return parseActivity(await call(`/v1/hr/people/${encodeURIComponent(personId)}/activity`));
     },
 
     /** Deny needs no security key; approval does, on the service's own page. */
