@@ -17,9 +17,6 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: "Overview", href: "/", section: "overview", isActive: (p) => p === "/" },
-  { label: "Providers", href: "/providers", section: "providers", isActive: (p) => p.startsWith("/providers") },
-  { label: "Scribes", href: "/scribes", section: "scribes", isActive: (p) => p.startsWith("/scribes") },
   { label: "Schedule", href: "/schedule", section: "schedule", isActive: (p) => p.startsWith("/schedule") },
   { label: "Employees", href: "/employees", section: "employees", isActive: (p) => p.startsWith("/employees") },
   { label: "Facilities", href: "/facilities", section: "facilities", isActive: (p) => p.startsWith("/facilities") },

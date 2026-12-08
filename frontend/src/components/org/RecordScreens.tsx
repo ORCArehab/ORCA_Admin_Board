@@ -25,6 +25,7 @@ import { EmployeeAccess } from "./EmployeeAccess";
 import { EmployeeCredentialing } from "./EmployeeCredentialing";
 import { DeleteFacility } from "./DeleteFacility";
 import { EmployeeDocuments } from "./EmployeeDocuments";
+import { EmployeeHrActivity } from "@/components/hrDocs/EmployeeHrActivity";
 import { FacilityProfile } from "./FacilityProfile";
 import { Avatar, DetailList, History, LinkRows, ProfileHeader, ProfileSection, SourceNote } from "./ProfileParts";
 import { RecordForm } from "./RecordForm";
@@ -232,6 +233,7 @@ export function EmployeeProfile({
             </ProfileSection>
           )}
           <EmployeeDocuments staffId={staff.id} />
+          <EmployeeHrActivity personId={staff.personId} staffId={staff.id} />
           <ProfileSection title="Additional information">
             <DetailList items={staffAdditional(staff)} />
           </ProfileSection>

@@ -3,7 +3,8 @@
  * every request again (its own permissions table); this only decides what the app shows and
  * which pages it opens, so nobody lands on a page that would just say "not allowed".
  *
- *   Admin  everything except employee Contracts (unless they also have HR); manages each employee's
+ *   Admin  Schedule, Employees, Facilities, ORCA AI; everything except employee Contracts (unless they also
+ *          have HR); manages each employee's
  *          Access (roles) and sign-in accounts, all under Employees
  *   HR     Employees, including Contracts; staffing assignments (scribe coverage, credentialed, other)
  *   HR     also HR document requests (pilot): the queue of employees' requests to view their HR documents.
@@ -27,12 +28,9 @@ export const roleLabel = (key: string) => ROLE_OPTIONS.find((r) => r.key === key
 /** People with any of these roles may sign in to ORCA Admin. */
 export const APP_ROLES = ["ADMIN", "HR", "HIM"];
 
-export type Section = "overview" | "providers" | "scribes" | "schedule" | "employees" | "facilities" | "ai" | "hr-requests";
+export type Section = "schedule" | "employees" | "facilities" | "ai" | "hr-requests";
 
 const SECTION_ROLES: Record<Section, string[]> = {
-  overview: ["ADMIN"],
-  providers: ["ADMIN"],
-  scribes: ["ADMIN"],
   schedule: ["ADMIN"],
   employees: ["ADMIN", "HR"],
   facilities: ["ADMIN", "HIM"],
@@ -62,14 +60,13 @@ export function assignmentTypesFor(roles: readonly string[]): string[] {
 
 /** The section a path belongs to, for the page guard. Null for pages anyone signed in may see. */
 export function sectionForPath(path: string): Section | null {
-  if (path === "/") return "overview";
   const first = path.split("/")[1] ?? "";
-  return (["providers", "scribes", "schedule", "employees", "facilities", "ai", "hr-requests"] as const).find((s) => s === first) ?? null;
+  return (["schedule", "employees", "facilities", "ai", "hr-requests"] as const).find((s) => s === first) ?? null;
 }
 
 /** Where someone lands: the first section they can see. */
 export function homeFor(roles: readonly string[]): string {
-  if (canSee(roles, "overview")) return "/";
+  if (canSee(roles, "schedule")) return "/schedule";
   if (canSee(roles, "employees")) return "/employees";
   if (canSee(roles, "facilities")) return "/facilities";
   return "/access-denied";
